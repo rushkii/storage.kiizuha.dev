@@ -181,7 +181,7 @@
         <Sidebar.Group class="py-1">
           <ContextMenu.Root>
             <ContextMenu.Trigger class="group/category relative flex items-center">
-              <Sidebar.GroupLabel class="flex-1 pe-8">
+              <Sidebar.GroupLabel class="flex-1 pe-8 hover:text-foreground">
                 {#snippet child({ props })}
                   <Collapsible.Trigger {...props}>
                     <ChevronRightIcon
