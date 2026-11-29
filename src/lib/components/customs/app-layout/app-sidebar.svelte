@@ -20,8 +20,9 @@
   import { getProfile } from '#lib/remotes/account.remote.ts';
   import { settingsDialog } from '#lib/hooks/settings-dialog.svelte.ts';
   import { setMode, userPrefersMode } from 'mode-watcher';
+  import LogoMark from '#icons/logo-mark.svelte';
+  import LogoWordmark from '#icons/logo-wordmark.svelte';
 
-  import HardDriveIcon from '@lucide/svelte/icons/hard-drive';
   import ChevronsUpDownIcon from '@lucide/svelte/icons/chevrons-up-down';
   import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
   import FolderIcon from '@lucide/svelte/icons/folder';
@@ -129,9 +130,10 @@
               href={resolve('/(app)')}
               {...props}
               class={cn(props.class as string, 'transition-colors')}
+              aria-label={APP_NAME}
             >
-              <HardDriveIcon class="size-5!" />
-              <span class="text-base font-semibold">{APP_NAME}</span>
+              <LogoMark class="size-5!" />
+              <LogoWordmark class="h-5! w-auto! shrink-0" />
             </a>
           {/snippet}
         </Sidebar.MenuButton>
