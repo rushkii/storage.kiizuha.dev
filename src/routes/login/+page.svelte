@@ -16,7 +16,7 @@
   } from '#lib/schemas/account.ts';
   import { signIn } from '#lib/remotes/auth.remote.ts';
 
-  import HardDriveIcon from '@lucide/svelte/icons/hard-drive';
+  import LogoMark from '#icons/logo-mark.svelte';
   import AlertCircleIcon from '@lucide/svelte/icons/circle-alert';
 
   // Login page. Admin-only, so there is no sign-up link.
@@ -53,11 +53,7 @@
 <main class="flex min-h-svh items-center justify-center bg-muted/40 p-4">
   <div class="w-full max-w-sm rounded-xl border bg-card p-6 shadow-sm sm:p-8">
     <div class="mb-6 flex flex-col items-center gap-2 text-center">
-      <div
-        class="flex size-10 items-center justify-center rounded-lg bg-primary text-primary-foreground"
-      >
-        <HardDriveIcon class="size-5" />
-      </div>
+      <LogoMark class="size-10" />
       <h1 class="text-lg font-semibold">Sign in to {APP_NAME}</h1>
       <p class="text-sm text-muted-foreground">This storage is private to its owner.</p>
     </div>
