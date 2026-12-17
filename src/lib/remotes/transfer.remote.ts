@@ -9,7 +9,7 @@ import * as downloads from '#server/storage/downloads.ts';
 import { recordOpen } from '#server/storage/recent.ts';
 import { userFacing } from '#server/storage/remote-helpers.ts';
 import { previewKindOf } from '#lib/file-kind.ts';
-import { getFolderView } from './library.remote.ts';
+import { getFolderView, getStorageUsage } from './library.remote.ts';
 
 // Resumable multipart uploads and download planning (direct links or browser-built zips).
 
@@ -66,10 +66,11 @@ export const setUploadPaused = command(
   }
 );
 
-/** Finishes an upload, creates the file row, and refreshes open folder views. */
+/** Finishes an upload, creates the file row, and refreshes open folder views and storage usage. */
 export const completeUpload = command(idSchema, async (sessionId) => {
   const user = requireUserForCommand();
   const created = await userFacing(() => uploads.completeUpload(user.id, sessionId));
+  void getStorageUsage().refresh();
   await requested(getFolderView, 4).refreshAll();
   return created;
 });

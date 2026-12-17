@@ -1,4 +1,4 @@
-import { and, asc, count, eq, inArray, isNull, max } from 'drizzle-orm';
+import { and, asc, count, eq, inArray, isNull, max, sql } from 'drizzle-orm';
 import { db } from '#server/db/index.ts';
 import { category, file, folder, itemAccess } from '#server/db/schema.ts';
 import { fileKindOf, type FileKind } from '#lib/file-kind.ts';
@@ -54,6 +54,28 @@ export const getSidebar = async (userId: string): Promise<SidebarData> => {
         .sort((a, b) => compareText(a.name, b.name))
     }))
   };
+};
+
+export type StorageUsage = {
+  /** Every stored file, binned ones included: R2 bills them until they are purged. */
+  totalBytes: number;
+  /** The part of `totalBytes` sitting in the bin. */
+  binnedBytes: number;
+};
+
+/** Bytes the user's files take up in R2, for the sidebar's storage meter. */
+export const getStorageUsage = async (userId: string): Promise<StorageUsage> => {
+  const [row] = await db
+    .select({
+      totalBytes: sql<number>`coalesce(sum(${file.size}), 0)`.mapWith(Number),
+      binnedBytes:
+        sql<number>`coalesce(sum(${file.size}) filter (where ${file.deletedAt} is not null), 0)`.mapWith(
+          Number
+        )
+    })
+    .from(file)
+    .where(eq(file.userId, userId));
+  return row ?? { totalBytes: 0, binnedBytes: 0 };
 };
 
 /**

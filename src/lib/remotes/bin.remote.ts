@@ -3,7 +3,7 @@ import { requireUser, requireUserForCommand } from '#server/guard.ts';
 import { selectionSchema, tableQuerySchema } from '#lib/schemas/storage.ts';
 import * as bin from '#server/storage/bin.ts';
 import { userFacing } from '#server/storage/remote-helpers.ts';
-import { getFolderView, getSidebar } from './library.remote.ts';
+import { getFolderView, getSidebar, getStorageUsage } from './library.remote.ts';
 
 // Bin page: list, restore, preview and permanently delete binned items.
 
@@ -28,10 +28,14 @@ export const getDeletePreview = query(selectionSchema, async (selection) => {
   return bin.previewPermanentDelete(user.id, selection);
 });
 
-/** The UI asks the user to type "delete permanently" first; this only runs after that. */
+/**
+ * The UI asks the user to type "delete permanently" first; this only runs after that.
+ * Refreshes the bin and storage usage.
+ */
 export const deletePermanently = command(selectionSchema, async (selection) => {
   const user = requireUserForCommand();
   const result = await userFacing(() => bin.deletePermanently(user.id, selection));
+  void getStorageUsage().refresh();
   await requested(getBin, 2).refreshAll();
   return result;
 });
