@@ -8,6 +8,8 @@
   import FolderInputIcon from '@lucide/svelte/icons/folder-input';
   import Trash2Icon from '@lucide/svelte/icons/trash-2';
   import FolderOpenIcon from '@lucide/svelte/icons/folder-open';
+  import EyeIcon from '@lucide/svelte/icons/eye';
+  import { previewKindOf } from '#lib/file-kind.ts';
 
   // Row actions (⋮ and right-click): the selection toolbar's actions for one row.
 
@@ -21,6 +23,9 @@
 
 {#if onOpen && item.type === 'folder'}
   <menu.Item onclick={onOpen}><FolderOpenIcon /> Open</menu.Item>
+  <menu.Separator />
+{:else if item.type === 'file' && previewKindOf(item.name)}
+  <menu.Item onclick={() => itemActions.openPreview(item)}><EyeIcon /> Preview</menu.Item>
   <menu.Separator />
 {/if}
 <menu.Item onclick={() => (itemActions.share = { items: [item] })}>

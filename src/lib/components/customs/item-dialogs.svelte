@@ -7,6 +7,8 @@
   import DownloadDialog from './dialogs/download-dialog.svelte';
   import BinResultDialog from './dialogs/bin-result-dialog.svelte';
   import ShareDialog from './dialogs/share-dialog.svelte';
+  import PreviewDialog from './dialogs/preview-dialog.svelte';
+  import { itemActions } from '#lib/hooks/item-actions.svelte.ts';
 
   // Mounted once in the (app) shell; pages open these through `itemActions`.
 </script>
@@ -19,3 +21,11 @@
 <DownloadDialog />
 <BinResultDialog />
 <ShareDialog />
+<PreviewDialog
+  file={itemActions.preview}
+  onclose={() => (itemActions.preview = null)}
+  ondownload={() => {
+    const file = itemActions.preview;
+    if (file) void itemActions.startDownload([{ type: 'file', id: file.id }]);
+  }}
+/>

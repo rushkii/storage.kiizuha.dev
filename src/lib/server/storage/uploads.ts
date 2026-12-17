@@ -6,6 +6,8 @@ import {
   assertUserKey,
   completeMultipartUpload,
   createPartUploadUrl,
+  deleteObject,
+  headObject,
   getMultipartPartSize,
   startMultipartUpload,
   userObjectKey
@@ -123,7 +125,20 @@ export const setUploadStatus = async (
     .where(and(eq(uploadSession.id, sessionId), eq(uploadSession.userId, userId)));
 };
 
-/** Completes the multipart upload, then creates the file row and drops the session in one transaction. */
+/** Drops an upload that cannot become a file: its R2 parts or object, then its session. */
+const discardUpload = async (session: { id: string; key: string; uploadId: string }) => {
+  await abortMultipartUpload(session.key, session.uploadId).catch(() => undefined);
+  await deleteObject(session.key).catch(() => undefined);
+  await db.delete(uploadSession).where(eq(uploadSession.id, session.id));
+};
+
+/**
+ * Completes the multipart upload, then creates the file row and drops the session in one
+ * transaction. The destination folder is checked again (it may have been binned or deleted
+ * since the upload started), and the stored object's real size must match the size declared at
+ * start, since that size feeds storage usage and zip lengths.
+ * @throws {UserFacingError} 404 when the folder is gone, 422 when the size does not match.
+ */
 export const completeUpload = async (userId: string, sessionId: string) => {
   const session = await loadSession(userId, sessionId);
   const expected = partCountOf(session.size, session.partSize);
@@ -134,7 +149,22 @@ export const completeUpload = async (userId: string, sessionId: string) => {
     );
   }
 
+  const index = await loadFolderIndex(userId);
+  if (!index.get(session.folderId) || index.isBinned(session.folderId)) {
+    await discardUpload(session);
+    throw new UserFacingError('The destination folder was removed. The upload was cancelled.', 404);
+  }
+
   await completeMultipartUpload(session.key, session.uploadId, parts);
+
+  const stored = await headObject(session.key);
+  if (!stored || stored.size !== session.size) {
+    await discardUpload(session);
+    throw new UserFacingError(
+      'The uploaded file does not match its expected size. Upload it again.',
+      422
+    );
+  }
 
   const [{ name: folderName }] = await db
     .select({ name: folder.name })

@@ -25,6 +25,12 @@ export const getSidebar = query(async () => {
   return library.getSidebar(user.id);
 });
 
+/** Bytes the user's files take up in R2 (bin included), for the sidebar's storage meter. */
+export const getStorageUsage = query(async () => {
+  const user = requireUser();
+  return library.getStorageUsage(user.id);
+});
+
 /** One page of a folder's contents plus its breadcrumb. `null` when the folder is gone or binned. */
 export const getFolderView = query(
   v.object({ folderId: idSchema, table: tableQuerySchema }),

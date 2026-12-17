@@ -6,8 +6,8 @@ import { resolvePublicFile } from '#server/storage/shares.ts';
 // fresh presigned URL. Share links are stable app URLs; presigned URLs are never handed out.
 export const load: PageServerLoad = async ({ params, setHeaders }) => {
   setHeaders({ 'X-Robots-Tag': 'noindex', 'Cache-Control': 'private, no-store' });
-  const url = await resolvePublicFile(params.token, params.fileId);
-  if (!url) error(404, 'This link has expired or was removed');
+  const resolved = await resolvePublicFile(params.token, params.fileId);
+  if (!resolved) error(404, 'This link has expired or was removed');
   // Presigned storage URL built on the server, so the external redirect is safe.
-  redirect(302, url, { external: true });
+  redirect(302, resolved.url, { external: true });
 };

@@ -22,6 +22,7 @@
   import { setMode, userPrefersMode } from 'mode-watcher';
   import LogoMark from '#icons/logo-mark.svelte';
   import LogoWordmark from '#icons/logo-wordmark.svelte';
+  import SidebarStorageUsage from './sidebar-storage-usage.svelte';
 
   import ChevronsUpDownIcon from '@lucide/svelte/icons/chevrons-up-down';
   import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
@@ -336,6 +337,8 @@
           </Sidebar.Menu>
         </Sidebar.GroupContent>
       </Sidebar.Group>
+
+      <SidebarStorageUsage />
     </div>
   </Sidebar.Content>
 

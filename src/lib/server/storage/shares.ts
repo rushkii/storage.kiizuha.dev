@@ -3,6 +3,7 @@ import { and, count, desc, eq, gt, inArray, isNull, or } from 'drizzle-orm';
 import { db } from '#server/db/index.ts';
 import { file, share, shareItem } from '#server/db/schema.ts';
 import { assertUserKey, createDownloadUrl } from '#server/s3/index.ts';
+import { previewKindOf } from '#lib/file-kind.ts';
 import type { Selection, ShareExpiry, TableQuery } from '#lib/schemas/storage.ts';
 import { UserFacingError } from './errors.ts';
 import { expandSelection } from './downloads.ts';
@@ -252,19 +253,39 @@ export type PublicListing = {
   groups: { path: string; files: { id: string; name: string; size: number }[] }[];
 };
 
+export type PublicPreviewFile = {
+  title: string;
+  expiresAt: Date | null;
+  file: { id: string; name: string; size: number };
+};
+
 /**
- * Light check for the page's `load`: whether the share is usable and, for a file share, the URL
- * to redirect to. The listing itself is fetched through a remote query.
+ * Light check for the page's `load`: whether the share is usable and, for a file share, either
+ * the URL to redirect to or, for an image, PDF or video, the file to show on a preview page.
+ * The listing and the preview's inline URL are fetched through remote functions.
  */
 export const peekPublicShare = async (
   token: string
-): Promise<{ kind: 'file'; url: string } | { kind: 'listing' } | null> => {
+): Promise<
+  | { kind: 'file'; url: string }
+  | ({ kind: 'preview' } & PublicPreviewFile)
+  | { kind: 'listing' }
+  | null
+> => {
   const row = await loadActiveShare(token);
   if (!row) return null;
   const { files } = await loadSharedFiles(row);
   if (!files.length) return null;
   if (row.kind === 'listing') return { kind: 'listing' };
   const [f] = files;
+  if (previewKindOf(f.name)) {
+    return {
+      kind: 'preview',
+      title: row.title,
+      expiresAt: row.expiresAt,
+      file: { id: f.id, name: f.name, size: f.size }
+    };
+  }
   assertUserKey(row.userId, f.key);
   return { kind: 'file', url: await createDownloadUrl(f.key, { filename: f.name }) };
 };
@@ -323,13 +344,20 @@ export const resolvePublicShare = async (
   };
 };
 
-/** `/s/[token]/f/[fileId]`: only files that belong to the share, never by guessing an id. */
-export const resolvePublicFile = async (token: string, fileId: string) => {
+/**
+ * `/s/[token]/f/[fileId]` and public previews: only files that belong to the share, never by
+ * guessing an id. `inline` is honored only for the previewable types in `s3/content-type.ts`.
+ */
+export const resolvePublicFile = async (
+  token: string,
+  fileId: string,
+  disposition: 'attachment' | 'inline' = 'attachment'
+) => {
   const row = await loadActiveShare(token);
   if (!row) return null;
   const { files } = await loadSharedFiles(row);
   const f = files.find((candidate) => candidate.id === fileId);
   if (!f) return null;
   assertUserKey(row.userId, f.key);
-  return createDownloadUrl(f.key, { filename: f.name });
+  return { name: f.name, url: await createDownloadUrl(f.key, { filename: f.name, disposition }) };
 };

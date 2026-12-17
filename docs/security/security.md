@@ -33,6 +33,8 @@ Every stored file is untrusted content uploaded by a user. The app server and th
 | 5 | S3 keys and prefixes outside the user's space | Medium | Fixed in `s3/`; rules for remote functions below |
 | 6 | Rate limiting skipped for server-side auth calls | Medium | Fixed |
 | 7 | Account endpoints skipped the password prompt | Medium | Fixed |
+| 8 | No security headers on app responses | Low | Fixed |
+| 9 | Upload size taken from the browser on completion | Low | Fixed |
 
 ## 1. Open sign-up without email verification
 
@@ -134,6 +136,8 @@ Rules for remote functions and endpoints:
 - sign-in (`takeAttempt('sign-in')` in `src/lib/remotes/auth.remote.ts`),
 - every password check in settings (`checkPassword` and `changePassword` in `src/lib/server/account.ts`).
 
+Better Auth's own `/sign-in/email` and `/sign-in/username` routes are closed over HTTP (section 7). Left open, anyone could call them directly and get Better Auth's looser limit (3 per 10 seconds) instead of this one.
+
 Rules:
 
 - Any new remote function that checks a password calls `takeAttempt` first and returns a "too many attempts" result when it is over the limit.
@@ -145,8 +149,35 @@ Rules:
 
 **Fix.** `src/lib/server/better-auth/disabled-path.config.ts` closes them over HTTP:
 
-`/update-user`, `/change-email`, `/change-password`, `/set-password`, `/delete-user`, `/verify-password`, `/list-sessions`, `/revoke-session`, `/revoke-sessions`, `/revoke-other-sessions`.
+- Account and sessions: `/is-username-available`, `/update-user`, `/change-email`, `/change-password`, `/set-password`, `/delete-user`, `/delete-user/callback`, `/verify-password`, `/list-sessions`, `/revoke-session`, `/revoke-sessions`, `/revoke-other-sessions`, `/update-session`.
+- Admin plugin: every `/admin/*` route (`list-users`, `get-user`, `create-user`, `update-user`, `set-role`, `set-user-password`, `ban-user`, `unban-user`, `remove-user`, `impersonate-user`, `stop-impersonating`, `list-user-sessions`, `revoke-user-session`, `revoke-user-sessions`, `has-permission`). The account has the `admin` role, so these only check the role: left open, a signed-in browser could set a new password for its own account with `/admin/set-user-password`, then sign the owner out, without ever knowing the password.
+- Unused: `/sign-up/email`, `/link-social`, `/unlink-account`, `/list-accounts`, `/account-info`, `/get-access-token`, `/refresh-token`, `/request-password-reset`, `/reset-password`, `/send-verification-email`, `/verify-email`.
+
+`/sign-in/email` and `/sign-in/username` are closed too (see section 6). Only sign-out, `/get-session`, `/ok` and `/error` stay open. Better Auth matches these paths exactly (a trailing slash is trimmed), so list each route by name; there are no wildcards.
 
 `disabledPaths` only affects the HTTP router; `auth.api.*` calls from the server still work. Account changes go through the remote functions in `src/lib/remotes/account.remote.ts`, which check the password in the same request as the change.
 
 Rule: when a new Better Auth plugin or endpoint can change the account or its sessions, add its path here unless it is meant to be called from the browser.
+
+## 8. No security headers on app responses
+
+**Problem.** Neither Caddy nor the app set `X-Content-Type-Options`, a framing policy or a referrer policy, so app pages (including the settings dialog) could be framed by another site.
+
+**Fix.** `handleSecurityHeaders` in `src/hooks.server.ts` adds these to every response that does not set its own:
+
+```
+X-Content-Type-Options: nosniff
+X-Frame-Options: DENY
+Referrer-Policy: strict-origin-when-cross-origin
+Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=()
+Content-Security-Policy: frame-ancestors 'none'; base-uri 'self'; object-src 'none'
+```
+
+The CSP leaves `script-src` alone, so it never blocks the app's own or inline scripts. A route with its own CSP (the zip download's `sandbox`) keeps it. HSTS is not set: `.dev` is on the browsers' HSTS preload list, so HTTPS is already enforced for `storage.kiizuha.dev`.
+
+## 9. Upload size taken from the browser on completion
+
+**Problem.** `completeUpload` stored the size the browser declared at `startUpload`, not what R2 holds. A different number of bytes could be sent in the parts, and storage usage and zip `Content-Length` would then be wrong. The destination folder was also not checked again, so a file could land in a folder binned during the upload.
+
+**Fix.** `completeUpload` in `src/lib/server/storage/uploads.ts` checks the folder again before completing, then reads the object's real size with `headObject`. When the folder is gone (404) or the size does not match (422), the upload is aborted, the object deleted and the session dropped, and the panel shows the upload as failed.
+

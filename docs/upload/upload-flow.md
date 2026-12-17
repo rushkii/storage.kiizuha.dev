@@ -34,7 +34,7 @@ Uses R2 multipart through presigned URLs (`src/lib/server/s3/multipart.ts`):
 1. A remote `command` starts the upload and creates an `upload_session` row (see [data-model.md](../data-model.md)).
 2. The browser requests a presigned URL per part right before sending it (URLs expire after 15 min), PUTs the part and records the `ETag`.
 3. After each part, progress is saved to IndexedDB and `upload_session.completedParts`.
-4. A remote `command` completes the upload and creates the `file` row in one transaction, then deletes the session.
+4. A remote `command` completes the upload and creates the `file` row in one transaction, then deletes the session. It first checks that the destination folder is still live, then that the stored object's size matches the size declared at start; otherwise it discards the upload and the item shows as `failed` (see [security.md](../security/security.md#9-upload-size-taken-from-the-browser-on-completion)).
 
 ## Pause, offline and reload
 

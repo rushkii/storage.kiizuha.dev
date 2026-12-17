@@ -68,7 +68,7 @@
 
   const open = (row: Row) => {
     if (row.type === 'folder') void goto(resolve('/(app)/f/[folderId]', { folderId: row.id }));
-    else void itemActions.openFile(row.id);
+    else void itemActions.openFile(row);
   };
 
   const newFolder = () =>

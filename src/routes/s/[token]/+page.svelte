@@ -7,21 +7,27 @@
   import { Skeleton } from '#ui/skeleton';
   import ItemIcon from '#components/customs/item-icon.svelte';
   import LinkUnavailable from '#components/customs/link-unavailable.svelte';
-  import { fileKindOf, formatBytes } from '#lib/file-kind.ts';
+  import PublicFilePreview from '#components/customs/public-file-preview.svelte';
+  import PreviewDialog from '#components/customs/dialogs/preview-dialog.svelte';
+  import { fileKindOf, formatBytes, previewKindOf } from '#lib/file-kind.ts';
+  import { PublicPreview } from '#lib/hooks/public-preview.svelte.ts';
   import { formatLongDate } from '#lib/dates.ts';
   import { getPublicListing } from '#lib/remotes/share.remote.ts';
 
   import DownloadIcon from '@lucide/svelte/icons/download';
+  import EyeIcon from '@lucide/svelte/icons/eye';
   import FolderIcon from '@lucide/svelte/icons/folder';
   import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
   import ShieldAlertIcon from '@lucide/svelte/icons/shield-alert';
 
-  // Public listing share. No app chrome, no login.
+  // Public share. No app chrome, no login. A listing share shows its files here; a file share of
+  // an image, PDF or video shows that file instead (other file shares redirect in `load`).
 
   let { data } = $props();
 
   const token = $derived(page.params.token ?? '');
-  const listing = $derived(data.available ? getPublicListing(token) : null);
+  const listing = $derived(data.available && !data.preview ? getPublicListing(token) : null);
+  const preview = new PublicPreview(() => token);
   const current = $derived(listing?.current);
   const fileHref = (fileId: string) =>
     `/s/${encodeURIComponent(token)}/f/${encodeURIComponent(fileId)}`;
@@ -31,7 +37,7 @@
 </script>
 
 <svelte:head>
-  <title>{current?.title ?? 'Shared files'} · {APP_NAME}</title>
+  <title>{data.preview?.title ?? current?.title ?? 'Shared files'} · {APP_NAME}</title>
   <meta name="robots" content="noindex, nofollow" />
 </svelte:head>
 
@@ -47,16 +53,30 @@
       <Table.Cell class="w-28 text-muted-foreground tabular-nums max-sm:hidden">
         {formatBytes(file.size)}
       </Table.Cell>
-      <Table.Cell class="w-32 text-end">
-        <Button variant="outline" size="sm" href={fileHref(file.id)} data-sveltekit-reload>
-          <DownloadIcon /> Download
-        </Button>
+      <Table.Cell class="w-52 text-end">
+        <div class="flex justify-end gap-1.5">
+          {#if previewKindOf(file.name)}
+            <Button variant="ghost" size="sm" onclick={() => preview.open(file)}>
+              <EyeIcon /> <span class="max-sm:sr-only">Preview</span>
+            </Button>
+          {/if}
+          <Button variant="outline" size="sm" href={fileHref(file.id)} data-sveltekit-reload>
+            <DownloadIcon /> Download
+          </Button>
+        </div>
       </Table.Cell>
     </Table.Row>
   {/each}
 {/snippet}
 
-{#if !data.available || (listing?.ready && !current)}
+{#if data.preview}
+  <PublicFilePreview
+    {token}
+    title={data.preview.title}
+    expiresAt={data.preview.expiresAt}
+    file={data.preview.file}
+  />
+{:else if !data.available || (listing?.ready && !current)}
   <LinkUnavailable />
 {:else}
   <main class="mx-auto flex min-h-svh w-full max-w-4xl flex-col gap-6 px-4 py-10">
@@ -83,7 +103,7 @@
           <Table.Row class="hover:bg-transparent">
             <Table.Head>Name</Table.Head>
             <Table.Head class="w-28 max-sm:hidden">Size</Table.Head>
-            <Table.Head class="w-32 text-end"><span class="sr-only">Download</span></Table.Head>
+            <Table.Head class="w-52 text-end"><span class="sr-only">Actions</span></Table.Head>
           </Table.Row>
         </Table.Header>
         <Table.Body>
@@ -129,3 +149,9 @@
     </footer>
   </main>
 {/if}
+
+<PreviewDialog
+  file={preview.file}
+  onclose={() => preview.close()}
+  downloadHref={preview.file ? fileHref(preview.file.id) : undefined}
+/>

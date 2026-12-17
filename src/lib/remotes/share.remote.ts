@@ -1,4 +1,5 @@
 import * as v from 'valibot';
+import { error } from '@sveltejs/kit';
 import { command, query, requested } from '$app/server';
 import { requireUser, requireUserForCommand } from '#server/guard.ts';
 import {
@@ -9,6 +10,7 @@ import {
 } from '#lib/schemas/storage.ts';
 import * as shares from '#server/storage/shares.ts';
 import { userFacing } from '#server/storage/remote-helpers.ts';
+import { previewKindOf } from '#lib/file-kind.ts';
 
 // Share links: creating and revoking them, the "What I shared" list, and the public listing.
 
@@ -48,6 +50,21 @@ export const getPublicListing = query(v.pipe(v.string(), v.maxLength(64)), async
   const resolved = await shares.resolvePublicShare(token);
   return resolved?.kind === 'listing' ? resolved.listing : null;
 });
+
+/**
+ * Public, no login: a fresh inline URL that opens one shared image, PDF or video in the browser.
+ * Only files that belong to an active share; other file types are refused.
+ */
+export const getPublicPreviewUrl = command(
+  v.object({ token: v.pipe(v.string(), v.maxLength(64)), fileId: idSchema }),
+  async ({ token, fileId }) => {
+    const resolved = await shares.resolvePublicFile(token, fileId, 'inline');
+    if (!resolved) error(404, 'This link has expired or was removed');
+    const kind = previewKindOf(resolved.name);
+    if (!kind) error(415, 'This file type cannot be previewed.');
+    return { url: resolved.url, kind };
+  }
+);
 
 /**
  * Revokes share links and refreshes the shares list. The client names the list with

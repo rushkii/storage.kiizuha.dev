@@ -8,7 +8,8 @@ import * as uploads from '#server/storage/uploads.ts';
 import * as downloads from '#server/storage/downloads.ts';
 import { recordOpen } from '#server/storage/recent.ts';
 import { userFacing } from '#server/storage/remote-helpers.ts';
-import { getFolderView } from './library.remote.ts';
+import { previewKindOf } from '#lib/file-kind.ts';
+import { getFolderView, getStorageUsage } from './library.remote.ts';
 
 // Resumable multipart uploads and download planning (direct links or browser-built zips).
 
@@ -65,10 +66,11 @@ export const setUploadPaused = command(
   }
 );
 
-/** Finishes an upload, creates the file row, and refreshes open folder views. */
+/** Finishes an upload, creates the file row, and refreshes open folder views and storage usage. */
 export const completeUpload = command(idSchema, async (sessionId) => {
   const user = requireUserForCommand();
   const created = await userFacing(() => uploads.completeUpload(user.id, sessionId));
+  void getStorageUsage().refresh();
   await requested(getFolderView, 4).refreshAll();
   return created;
 });
@@ -100,4 +102,18 @@ export const getFileDownloadUrl = command(idSchema, async (fileId) => {
   if (!result) error(404, 'This file no longer exists.');
   await recordOpen(user.id, 'file', fileId);
   return result;
+});
+
+/**
+ * Presigned URL that opens one file in the browser instead of downloading it. Only images, PDFs
+ * and videos can be previewed; anything else is refused. Counts as an open for Recent.
+ */
+export const getFilePreviewUrl = command(idSchema, async (fileId) => {
+  const user = requireUserForCommand();
+  const result = await downloads.fileDownloadUrl(user.id, fileId, 'inline');
+  if (!result) error(404, 'This file no longer exists.');
+  const kind = previewKindOf(result.name);
+  if (!kind) error(415, 'This file type cannot be previewed.');
+  await recordOpen(user.id, 'file', fileId);
+  return { ...result, kind };
 });

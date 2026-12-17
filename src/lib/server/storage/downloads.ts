@@ -185,8 +185,15 @@ export const planDownload = async (userId: string, selection: Selection): Promis
   };
 };
 
-/** Presigned URL for one file (row action, share redirects). `null` when missing or binned. */
-export const fileDownloadUrl = async (userId: string, fileId: string) => {
+/**
+ * Presigned URL for one file (row action, share redirects, previews). `null` when missing or
+ * binned. `inline` is honored only for the previewable types in `s3/content-type.ts`.
+ */
+export const fileDownloadUrl = async (
+  userId: string,
+  fileId: string,
+  disposition: 'attachment' | 'inline' = 'attachment'
+) => {
   const index = await loadFolderIndex(userId);
   const [row] = await db
     .select({ name: file.name, key: file.key, folderId: file.folderId })
@@ -194,5 +201,8 @@ export const fileDownloadUrl = async (userId: string, fileId: string) => {
     .where(and(eq(file.id, fileId), eq(file.userId, userId), isNull(file.deletedAt)));
   if (!row || index.isBinned(row.folderId)) return null;
   assertUserKey(userId, row.key);
-  return { name: row.name, url: await createDownloadUrl(row.key, { filename: row.name }) };
+  return {
+    name: row.name,
+    url: await createDownloadUrl(row.key, { filename: row.name, disposition })
+  };
 };
