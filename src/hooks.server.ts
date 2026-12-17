@@ -1,4 +1,5 @@
 import type { Handle, HandleServerError } from '@sveltejs/kit/hooks';
+import { sequence } from '@sveltejs/kit/hooks';
 import { building } from '$app/env';
 import { auth } from '#lib/server/auth.ts';
 import { touchSession } from '#lib/server/session-activity.ts';
@@ -16,7 +17,41 @@ const handleBetterAuth: Handle = async ({ event, resolve }) => {
   return svelteKitHandler({ event, resolve, auth, building });
 };
 
-export const handle: Handle = handleBetterAuth;
+/**
+ * Headers for every response. The CSP only limits framing, `<base>` and plugins, so it never
+ * blocks the app's own scripts; a route that sets its own CSP (the zip download) keeps it.
+ * HSTS is not set: `.dev` is on the browsers' HSTS preload list, so HTTPS is already enforced.
+ */
+const SECURITY_HEADERS: Record<string, string> = {
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+  'Referrer-Policy': 'strict-origin-when-cross-origin',
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), payment=()'
+};
+const BASE_CSP = "frame-ancestors 'none'; base-uri 'self'; object-src 'none'";
+
+const withSecurityHeaders = (response: Response) => {
+  const apply = (target: Response) => {
+    for (const [name, value] of Object.entries(SECURITY_HEADERS)) {
+      if (!target.headers.has(name)) target.headers.set(name, value);
+    }
+    if (!target.headers.has('Content-Security-Policy')) {
+      target.headers.set('Content-Security-Policy', BASE_CSP);
+    }
+    return target;
+  };
+  try {
+    return apply(response);
+  } catch {
+    // `Response.redirect()` and some fetch responses have immutable headers: copy, then set.
+    return apply(new Response(response.body, response));
+  }
+};
+
+const handleSecurityHeaders: Handle = async ({ event, resolve }) =>
+  withSecurityHeaders(await resolve(event));
+
+export const handle: Handle = sequence(handleSecurityHeaders, handleBetterAuth);
 
 // App and framework errors are already safe to show. Unexpected ones get a short ID that
 // the error page displays and the log line carries, so a report can be matched to its cause.
