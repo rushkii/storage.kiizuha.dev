@@ -347,9 +347,16 @@ class UploadManager {
       const partNumber = queue.shift()!;
       const url = await getPartUploadUrl({ sessionId: item.sessionId!, partNumber });
       if (item.status !== 'uploading' && item.status !== 'pausedUser') return;
-      const etag = await this.#put(item, partNumber, url);
-      await recordUploadedPart({ sessionId: item.sessionId!, partNumber, etag });
-      item.done.add(partNumber);
+      try {
+        const etag = await this.#put(item, partNumber, url);
+        await recordUploadedPart({ sessionId: item.sessionId!, partNumber, etag });
+        item.done.add(partNumber);
+      } finally {
+        // The part's bytes stay counted as in flight until they are counted as done, so the
+        // progress bar never dips while the server records the part.
+        item.inflight.delete(partNumber);
+        item.syncInflight();
+      }
       await this.#save(item);
     }
   }
@@ -373,8 +380,10 @@ class UploadManager {
         item.syncInflight();
       };
       xhr.onload = () => {
-        settle();
         if (xhr.status >= 200 && xhr.status < 300) {
+          // Keep the entry: `#partWorker` removes it once the part is recorded as done.
+          entry.loaded = item.partBytes(partNumber);
+          item.syncInflight();
           const etag = xhr.getResponseHeader('ETag');
           if (etag) resolve(etag);
           else
