@@ -74,6 +74,7 @@
         "@aws-sdk/s3-request-presigner": "^3.1171.0",
         "@lucide/svelte": "^1.80.0",
         "@tanstack/table-core": "^8.21.3",
+        "@videojs/html": "10.9.0",
         "client-zip": "^2.5.1",
         "clsx": "^2.1.1",
         "drizzle-orm": "^0.45.2",

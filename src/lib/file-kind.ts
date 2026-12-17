@@ -62,6 +62,30 @@ export const extensionOf = (name: string) => {
 export const fileKindOf = (name: string): FileKind =>
   KIND_BY_EXTENSION.get(extensionOf(name)) ?? 'other';
 
+export type PreviewKind = 'image' | 'pdf' | 'video';
+
+// Must stay a subset of the inline types in `server/s3/content-type.ts`: the server serves
+// everything else as an attachment, so a preview of it would only start a download.
+const PREVIEW_KIND_BY_EXTENSION: Record<string, PreviewKind> = {
+  png: 'image',
+  jpg: 'image',
+  jpeg: 'image',
+  gif: 'image',
+  webp: 'image',
+  avif: 'image',
+  bmp: 'image',
+  pdf: 'pdf',
+  mp4: 'video',
+  m4v: 'video',
+  webm: 'video',
+  mov: 'video',
+  ogv: 'video'
+};
+
+/** How a file opens in the preview dialog, or `null` when it can only be downloaded. */
+export const previewKindOf = (name: string): PreviewKind | null =>
+  PREVIEW_KIND_BY_EXTENSION[extensionOf(name)] ?? null;
+
 const UNITS = ['B', 'KB', 'MB', 'GB', 'TB'];
 
 /** 1536 → "1.54 KB". Decimal units, like the OS file managers most people compare against. */

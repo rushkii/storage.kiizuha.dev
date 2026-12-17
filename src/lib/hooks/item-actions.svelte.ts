@@ -1,6 +1,11 @@
 import { toast } from 'svelte-sonner';
 import type { Selection } from '#lib/schemas/storage.ts';
-import { getFileDownloadUrl, planDownload } from '#lib/remotes/transfer.remote.ts';
+import {
+  getFileDownloadUrl,
+  getFilePreviewUrl,
+  planDownload
+} from '#lib/remotes/transfer.remote.ts';
+import { previewKindOf, type PreviewKind } from '#lib/file-kind.ts';
 import type { RemoteQueryOverride } from '$app/server';
 import { getFolderView, getRecent, moveToBin } from '#lib/remotes/library.remote.ts';
 import { toSelection, type ItemRef } from './item-selection.svelte.ts';
@@ -76,6 +81,8 @@ class ItemActions {
   rename = $state<{ type: 'file' | 'folder' | 'category'; id: string; name: string } | null>(null);
   move = $state<{ items: NamedItem[] } | null>(null);
   download = $state<{ plan: SplitPlan; selection: Selection } | null>(null);
+  /** The file open in the preview dialog. `url` stays unset while its link is being fetched. */
+  preview = $state<{ id: string; name: string; kind: PreviewKind; url?: string } | null>(null);
   binResult = $state<BinResult | null>(null);
   newFolder = $state<{
     categoryId?: string;
@@ -87,13 +94,30 @@ class ItemActions {
   deleteCategory = $state<{ id: string; name: string } | null>(null);
   busy = $state(false);
 
-  /** Folder: navigate (done by the caller). File: download directly. */
-  async openFile(id: string) {
+  /** Folder: navigate (done by the caller). File: preview images, PDFs and videos, else download. */
+  async openFile(file: { id: string; name: string }) {
+    if (previewKindOf(file.name)) return this.openPreview(file);
+    const { id } = file;
     try {
       const { url } = await getFileDownloadUrl(id);
       downloadUrl(url);
     } catch (cause) {
       toast.error(errorMessage(cause, 'Could not start the download.'));
+    }
+  }
+
+  /** Opens the preview dialog right away and fills in the file's inline link once it arrives. */
+  async openPreview(file: { id: string; name: string }) {
+    const kind = previewKindOf(file.name);
+    if (!kind) return;
+    this.preview = { id: file.id, name: file.name, kind };
+    try {
+      const { url } = await getFilePreviewUrl(file.id);
+      // Ignore a late answer for a preview that was closed or replaced meanwhile.
+      if (this.preview?.id === file.id) this.preview = { ...this.preview, url };
+    } catch (cause) {
+      if (this.preview?.id === file.id) this.preview = null;
+      toast.error(errorMessage(cause, 'Could not open the preview.'));
     }
   }
 
