@@ -27,8 +27,8 @@ export type SidebarData = {
 };
 
 /**
- * Sidebar data: the user's categories in their saved order, each with its live root folders
- * sorted by name. `showRecent` is true once the user has opened at least one item.
+ * Sidebar data: the user's categories in their saved order, each with its live root folders in
+ * their saved order (ties by name). `showRecent` is true once the user has opened at least one item.
  */
 export const getSidebar = async (userId: string): Promise<SidebarData> => {
   const [categories, roots, [{ opened }]] = await Promise.all([
@@ -38,7 +38,12 @@ export const getSidebar = async (userId: string): Promise<SidebarData> => {
       .where(eq(category.userId, userId))
       .orderBy(asc(category.position), asc(category.name)),
     db
-      .select({ id: folder.id, name: folder.name, categoryId: folder.categoryId })
+      .select({
+        id: folder.id,
+        name: folder.name,
+        categoryId: folder.categoryId,
+        position: folder.position
+      })
       .from(folder)
       .where(and(eq(folder.userId, userId), isNull(folder.parentId), isNull(folder.deletedAt))),
     db.select({ opened: count() }).from(itemAccess).where(eq(itemAccess.userId, userId))
@@ -50,8 +55,8 @@ export const getSidebar = async (userId: string): Promise<SidebarData> => {
       ...cat,
       folders: roots
         .filter((root) => root.categoryId === cat.id)
+        .sort((a, b) => a.position - b.position || compareText(a.name, b.name))
         .map(({ id, name }) => ({ id, name }))
-        .sort((a, b) => compareText(a.name, b.name))
     }))
   };
 };
@@ -142,6 +147,73 @@ export const deleteCategory = async (userId: string, categoryId: string) => {
   }
 };
 
+/**
+ * Saves the sidebar order of the user's categories: each listed category takes its index as its
+ * position. Ids that are not the user's are ignored.
+ */
+export const reorderCategories = async (userId: string, categoryIds: string[]) => {
+  await db.transaction(async (tx) => {
+    for (const [position, id] of categoryIds.entries()) {
+      await tx
+        .update(category)
+        .set({ position })
+        .where(and(eq(category.id, id), eq(category.userId, userId)));
+    }
+  });
+};
+
+/**
+ * Saves the order of a category's root folders. Listed folders that sit in another category
+ * move into this one, so one call covers both reordering and dragging between categories.
+ * Runs in one transaction: a name clash leaves every folder where it was.
+ * @throws {UserFacingError} 404 when the category or a folder is gone (or binned); 400 when a
+ * moved folder's name is already used in this category.
+ */
+export const arrangeCategoryFolders = async (
+  userId: string,
+  categoryId: string,
+  folderIds: string[]
+) => {
+  const [owned] = await db
+    .select({ id: category.id })
+    .from(category)
+    .where(and(eq(category.id, categoryId), eq(category.userId, userId)));
+  if (!owned) throw new UserFacingError('This category no longer exists.', 404);
+  if (!folderIds.length) return;
+
+  const roots = await db
+    .select({ id: folder.id, name: folder.name })
+    .from(folder)
+    .where(
+      and(
+        eq(folder.userId, userId),
+        inArray(folder.id, folderIds),
+        isNull(folder.parentId),
+        isNull(folder.deletedAt)
+      )
+    );
+  if (roots.length !== new Set(folderIds).size) {
+    throw new UserFacingError('A folder in this category no longer exists.', 404);
+  }
+  const names = new Map(roots.map((root) => [root.id, root.name]));
+
+  await db.transaction(async (tx) => {
+    for (const [position, id] of folderIds.entries()) {
+      try {
+        await tx
+          .update(folder)
+          .set({ categoryId, position })
+          .where(and(eq(folder.id, id), eq(folder.userId, userId)));
+      } catch (error) {
+        if (isUniqueViolation(error)) {
+          throw new UserFacingError(`This category already has a folder named “${names.get(id)}”.`);
+        }
+        throw error;
+      }
+    }
+  });
+};
+
 // ---------------------------------------------------------------------------------------------
 // Folders
 // ---------------------------------------------------------------------------------------------
@@ -175,6 +247,22 @@ export const createFolder = async (
     }
   }
 
+  // A new root folder goes to the bottom of its category in the sidebar.
+  let position = 0;
+  if (input.categoryId) {
+    const [{ last }] = await db
+      .select({ last: max(folder.position) })
+      .from(folder)
+      .where(
+        and(
+          eq(folder.userId, userId),
+          eq(folder.categoryId, input.categoryId),
+          isNull(folder.parentId)
+        )
+      );
+    position = (last ?? -1) + 1;
+  }
+
   try {
     const [row] = await db
       .insert(folder)
@@ -182,7 +270,8 @@ export const createFolder = async (
         userId,
         name: input.name,
         categoryId: input.categoryId ?? null,
-        parentId: input.parentId ?? null
+        parentId: input.parentId ?? null,
+        position
       })
       .returning({ id: folder.id, name: folder.name });
     return row;

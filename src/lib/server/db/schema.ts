@@ -54,6 +54,8 @@ export const folder = pgTable(
     /** Set only for root folders. */
     categoryId: text('category_id').references(() => category.id, { onDelete: 'restrict' }),
     name: text('name').notNull(),
+    /** Sidebar order of a root folder within its category; ties sort by name. */
+    position: integer('position').notNull().default(0),
     deletedAt: timestamp('deleted_at', { withTimezone: true }),
     ...timestamps
   },
