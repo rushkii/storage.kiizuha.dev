@@ -1,11 +1,15 @@
-# CI/CD on git.gnuweeb.net: check every branch, then on the default branch build the production
-# image, push it to this project's container registry and deploy it to the VPS.
+# CI/CD on git.gnuweeb.net: check every branch, then on `main` (production) build the production
+# image, push it to this project's container registry and deploy it to the VPS. `development` is
+# the staging branch and only gets the checks.
 #
 # The instance runner has no Docker daemon, is not privileged and blocks user namespaces, so
 # `docker build` and buildah can't run there. The image is assembled with crane instead: the
 # built app becomes one layer appended to the same Node base image the Dockerfile uses.
 
 variables:
+  # Named here rather than taken from $CI_DEFAULT_BRANCH: the project's default branch is
+  # `development`, and pushes there must not reach production.
+  PRODUCTION_BRANCH: main
   NODE_IMAGE: node:24-slim
   PNPM_VERSION: 12.4.2
   CRANE_VERSION: v0.20.3
@@ -59,7 +63,7 @@ build-image:
   extends: .pnpm
   stage: image
   rules:
-    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CI_COMMIT_BRANCH == $PRODUCTION_BRANCH
   script:
     - pnpm build
     - pnpm install --prod --frozen-lockfile --ignore-scripts --store-dir "$PNPM_STORE"
@@ -96,7 +100,7 @@ deploy:
     name: production
     url: https://storage.kiizuha.dev
   rules:
-    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $VPS_HOST
+    - if: $CI_COMMIT_BRANCH == $PRODUCTION_BRANCH && $VPS_HOST
   variables:
     DEPLOY_PATH: storage.kiizuha.dev
   before_script:
