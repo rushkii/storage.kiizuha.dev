@@ -181,3 +181,9 @@ The CSP leaves `script-src` alone, so it never blocks the app's own or inline sc
 
 **Fix.** `completeUpload` in `src/lib/server/storage/uploads.ts` checks the folder again before completing, then reads the object's real size with `headObject`. When the folder is gone (404) or the size does not match (422), the upload is aborted, the object deleted and the session dropped, and the panel shows the upload as failed.
 
+
+## 10. No upload size limit or storage quota
+
+**Problem.** `startUpload` accepted any declared size, and nothing capped how much one user could store. A signed-in user could upload until R2's own per-object limit (about 5 TiB), and every byte over the free allowance is billed.
+
+**Fix.** `startUpload` rejects a file over `UPLOAD_FILE_MAX_BYTES` (5 GB), and any file that would take the user past `STORAGE_QUOTA_BYTES` (10 GB, stored files plus open upload sessions) with a 413. The quota check holds a per-user advisory lock, so parallel uploads can't overshoot it together. The browser checks the same limits before queuing. Combined with the size check in section 9, a user can't store more than the quota. See [upload-flow.md](../upload/upload-flow.md#size-limits).

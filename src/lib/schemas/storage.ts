@@ -6,6 +6,13 @@ import { DEFAULT_LOGIN_MODE, loginDaysSchema, loginModeSchema } from './account.
 // Remote modules cannot export schemas, so they live here.
 
 export const ZIP_PART_MAX_BYTES = 100 * 1024 * 1024;
+/** Largest single file a user can upload. Decimal units, like `formatBytes`. */
+export const UPLOAD_FILE_MAX_BYTES = 5 * 1e9;
+/**
+ * Bytes each user may keep in R2: stored files (bin included) plus uploads still in progress.
+ * Matches R2's free monthly allowance, so storage stays unbilled.
+ */
+export const STORAGE_QUOTA_BYTES = 10 * 1e9;
 export const BIN_RETENTION_DAYS = 30;
 export const RECENT_LIMIT = 1000;
 export const CLIENT_MODE_MAX_ROWS = 500;
