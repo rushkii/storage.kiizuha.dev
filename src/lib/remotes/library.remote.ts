@@ -89,6 +89,30 @@ export const deleteCategory = command(idSchema, async (categoryId) => {
   void getSidebar().refresh();
 });
 
+/** Saves the sidebar order of the user's categories, top to bottom. */
+export const reorderCategories = command(
+  v.pipe(v.array(idSchema), v.maxLength(500)),
+  async (categoryIds) => {
+    const user = requireUserForCommand();
+    await library.reorderCategories(user.id, categoryIds);
+    void getSidebar().refresh();
+  }
+);
+
+/**
+ * Saves the order of a category's root folders, moving in any listed folder that sits in another
+ * category. Refreshes the sidebar and open folder views (their breadcrumbs name the category).
+ */
+export const arrangeCategoryFolders = command(
+  v.object({ categoryId: idSchema, folderIds: v.pipe(v.array(idSchema), v.maxLength(1000)) }),
+  async ({ categoryId, folderIds }) => {
+    const user = requireUserForCommand();
+    await userFacing(() => library.arrangeCategoryFolders(user.id, categoryId, folderIds));
+    void getSidebar().refresh();
+    await refreshFolderViews();
+  }
+);
+
 /**
  * Form: creates a folder in a category or parent folder. A taken name becomes a field error
  * on `name`. Refreshes the sidebar and open folder views.
