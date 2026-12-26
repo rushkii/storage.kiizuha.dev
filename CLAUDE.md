@@ -18,6 +18,14 @@ Tool names differ per agent (for example `mcp__plugin_svelte_svelte__<tool>` in 
 Never use `+*.server.ts`, `+server.ts`, `+page.ts`, `+layout.ts` for heavy data fetching, they should only share a non-sensitive server/session state, redirect, and so on.
 Heavy data fetching always rely on remote functions, use API only when I ask to.
 
+# Git rules
+- Never commit to `main` or `master` branch, those are production branch, instead, make a new branch and then delete if the branch is up to date.
+- Never add `Co-authored-by`, unless I asked for a specific identity.
+- Always use `-sm` flag for every commit to add configurized `Signed-off-by`.
+- Never push force, unless it's a specific branch that requires pull request or merge request and no one working with.
+- Always solve desynchronized commit history if this project has 2 remote repository and one of them is not synced.
+- Always written in present tense for commit title and body, title <= 50 characters, and body <= 72 characters. Character length limit is exceptional for links, error messages, and other technical related.
+
 # Database migrations
 
 Never run `pnpm db:push` (`drizzle-kit push`). It applies schema changes straight to the database without a migration file.
