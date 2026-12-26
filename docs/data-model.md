@@ -41,6 +41,7 @@ Extra fields on Better Auth tables, declared through Better Auth's `additionalFi
 | `parentId` | FK → `folder.id`, null for root folders |
 | `categoryId` | FK → `category.id`, set only for root folders |
 | `name` | unique among siblings (same category or same parent) |
+| `position` | sidebar order of a root folder within its category; ties sort by name |
 | `deletedAt` | null unless in the bin |
 
 ## file

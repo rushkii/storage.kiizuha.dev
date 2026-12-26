@@ -8,8 +8,10 @@ import {
   setUploadPaused,
   startUpload
 } from '#lib/remotes/transfer.remote.ts';
-import { getFolderView } from '#lib/remotes/library.remote.ts';
+import { getFolderView, getStorageUsage } from '#lib/remotes/library.remote.ts';
 import { errorMessage } from '#lib/hooks/item-actions.svelte.ts';
+import { formatBytes } from '#lib/file-kind.ts';
+import { STORAGE_QUOTA_BYTES, UPLOAD_FILE_MAX_BYTES } from '#lib/schemas/storage.ts';
 import { deleteProgress, readAllProgress, saveProgress } from './progress-store.ts';
 
 // Global upload manager. One instance for the whole tab, so uploads
@@ -133,8 +135,44 @@ class UploadManager {
   readonly hasActive = $derived.by(() => this.items.some((item) => item.isActive));
   readonly allFinished = $derived.by(() => this.items.every((item) => item.isFinished));
 
-  add(files: File[], folder: { folderId: string; folderName: string }) {
+  /** Bytes this tab's unfinished uploads will add once they complete (their sessions hold them). */
+  get #pendingBytes() {
+    let total = 0;
+    for (const item of this.items) {
+      if (!item.isFinished || (item.status === 'failed' && item.sessionId)) total += item.size;
+    }
+    return total;
+  }
+
+  /**
+   * Queues the files that fit, in order, and returns a message for each one left out. Checks the
+   * per-file limit and the storage quota up front so nothing is sent for a file the server would
+   * refuse; the server checks both again, which also covers uploads from other tabs.
+   */
+  async add(files: File[], folder: { folderId: string; folderName: string }) {
+    const rejected: string[] = [];
+    let free = Infinity;
+    try {
+      const usage = await getStorageUsage();
+      free = STORAGE_QUOTA_BYTES - usage.totalBytes - this.#pendingBytes;
+    } catch {
+      // Usage unavailable: leave the quota to the server.
+    }
+
     for (const file of files) {
+      if (file.size > UPLOAD_FILE_MAX_BYTES) {
+        rejected.push(
+          `“${file.name}” is larger than the ${formatBytes(UPLOAD_FILE_MAX_BYTES)} upload limit.`
+        );
+        continue;
+      }
+      if (file.size > free) {
+        rejected.push(
+          `Not enough storage for “${file.name}”: ${formatBytes(Math.max(0, free))} of ${formatBytes(STORAGE_QUOTA_BYTES)} left.`
+        );
+        continue;
+      }
+      free -= file.size;
       this.items.push(
         new UploadItem({
           name: file.name,
@@ -148,6 +186,7 @@ class UploadManager {
       );
     }
     this.#pump();
+    return rejected;
   }
 
   pause(item: UploadItem) {

@@ -20,6 +20,16 @@ This document describes the sidebar.
 - When no folder exists, the sidebar shows the default empty UI with a "New category" action.
 - Categories can be created and renamed. Deleting a category is only allowed when it has no folders.
 
+## Reordering
+
+Categories and root folders are reordered by dragging (`@dnd-kit/svelte`). The order is saved per user.
+
+- **Categories**: drag a category header up or down. Its folders move with it.
+- **Folders**: drag a folder within its category, or into another category, including an empty one. Hovering a collapsed category while dragging a folder opens it. Moving a folder into a category that already has a folder with the same name fails with a toast, and the folder goes back to where it was.
+- A drag starts after 5px of mouse movement, so a plain click still opens the folder or toggles the category. On touch, press and hold for 250ms.
+- Keyboard: focus a folder or category header and press Space to pick it up, move it with the arrow keys, then press Space or Enter to drop it, or Escape to cancel. Enter on its own still opens the folder or toggles the category.
+- New root folders go to the bottom of their category. Folders that were never reordered sort by name.
+
 ## New folder dialog
 
 Inputs:
