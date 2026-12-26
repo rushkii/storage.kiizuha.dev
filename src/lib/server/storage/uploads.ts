@@ -12,6 +12,8 @@ import {
   startMultipartUpload,
   userObjectKey
 } from '#server/s3/index.ts';
+import { formatBytes } from '#lib/file-kind.ts';
+import { STORAGE_QUOTA_BYTES, UPLOAD_FILE_MAX_BYTES } from '#lib/schemas/storage.ts';
 import { UserFacingError } from './errors.ts';
 import { loadFolderIndex } from './folder-index.ts';
 
@@ -35,11 +37,48 @@ const loadSession = async (userId: string, sessionId: string) => {
   return row;
 };
 
+type Queryable = Pick<typeof db, 'select'>;
+
+/** Bytes a user holds: stored files (bin included) plus open upload sessions at full size. */
+const reservedBytes = async (q: Queryable, userId: string) => {
+  const [stored] = await q
+    .select({ bytes: sql<number>`coalesce(sum(${file.size}), 0)`.mapWith(Number) })
+    .from(file)
+    .where(eq(file.userId, userId));
+
+  const [pending] = await q
+    .select({ bytes: sql<number>`coalesce(sum(${uploadSession.size}), 0)`.mapWith(Number) })
+    .from(uploadSession)
+    .where(eq(uploadSession.userId, userId));
+
+  return (stored?.bytes ?? 0) + (pending?.bytes ?? 0);
+};
+
+/** @throws {UserFacingError} 413 when `input` would take the user past `STORAGE_QUOTA_BYTES`. */
+const assertQuota = async (
+  q: Queryable,
+  userId: string,
+  input: { fileName: string; size: number }
+) => {
+  const free = Math.max(0, STORAGE_QUOTA_BYTES - (await reservedBytes(q, userId)));
+  if (input.size > free) {
+    throw new UserFacingError(
+      `Not enough storage for “${input.fileName}”: ${formatBytes(free)} of ${formatBytes(STORAGE_QUOTA_BYTES)} left. Empty the bin or delete files to make room.`,
+      413
+    );
+  }
+};
+
 /**
  * Opens a multipart upload for one file in a live folder and stores its session. The object key
  * is generated here from the user id and a new file id, never taken from the client.
+ *
+ * The file must fit `UPLOAD_FILE_MAX_BYTES`, and the user's stored files plus every open upload
+ * session must stay within `STORAGE_QUOTA_BYTES`. Open sessions count at their full size, so
+ * uploads running in parallel cannot overshoot the quota together.
  * @returns The session id plus the part size and part count the browser must slice the file into.
- * @throws {UserFacingError} 404 when the destination folder is gone or in the bin.
+ * @throws {UserFacingError} 404 when the destination folder is gone or in the bin, 413 when the
+ * file is too large or would go over the storage quota.
  */
 export const startUpload = async (
   userId: string,
@@ -56,26 +95,47 @@ export const startUpload = async (
     throw new UserFacingError('The destination folder no longer exists.', 404);
   }
 
+  if (input.size > UPLOAD_FILE_MAX_BYTES) {
+    throw new UserFacingError(
+      `“${input.fileName}” is larger than the ${formatBytes(UPLOAD_FILE_MAX_BYTES)} upload limit.`,
+      413
+    );
+  }
+  // Fails fast before an R2 upload is opened; checked again under the lock below.
+  await assertQuota(db, userId, input);
+
   const fileId = crypto.randomUUID();
   const key = userObjectKey(userId, fileId);
   const partSize = getMultipartPartSize(input.size);
   const { uploadId } = await startMultipartUpload(key);
 
-  const [row] = await db
-    .insert(uploadSession)
-    .values({
-      userId,
-      folderId: input.folderId,
-      fileId,
-      key,
-      uploadId,
-      fileName: input.fileName,
-      size: input.size,
-      lastModified: input.lastModified,
-      contentType: input.contentType || 'application/octet-stream',
-      partSize
-    })
-    .returning({ id: uploadSession.id });
+  let row: { id: string };
+  try {
+    row = await db.transaction(async (tx) => {
+      // One user's uploads start one at a time, so each check sees the sessions opened before it.
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${userId}, 0))`);
+      await assertQuota(tx, userId, input);
+      const [inserted] = await tx
+        .insert(uploadSession)
+        .values({
+          userId,
+          folderId: input.folderId,
+          fileId,
+          key,
+          uploadId,
+          fileName: input.fileName,
+          size: input.size,
+          lastModified: input.lastModified,
+          contentType: input.contentType || 'application/octet-stream',
+          partSize
+        })
+        .returning({ id: uploadSession.id });
+      return inserted;
+    });
+  } catch (error) {
+    await abortMultipartUpload(key, uploadId).catch(() => undefined);
+    throw error;
+  }
 
   return { sessionId: row.id, partSize, partCount: partCountOf(input.size, partSize) };
 };

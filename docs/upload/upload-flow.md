@@ -15,6 +15,17 @@ This document describes uploading files, which works like Google Drive.
 - Any file type is accepted. Files are stored as untrusted content (`application/octet-stream`, `attachment`); see [security.md](../security/security.md#principle-stored-files-are-untrusted-content).
 - A short disclaimer under the drop zone: "Files are stored as-is and never run or checked by the server. You are responsible for what you upload."
 
+## Size limits
+
+Both limits live in `src/lib/schemas/storage.ts`, shared by the browser and the server. Sizes use decimal units, like `formatBytes`.
+
+- **Per file:** `UPLOAD_FILE_MAX_BYTES`, 5 GB.
+- **Per user:** `STORAGE_QUOTA_BYTES`, 10 GB, the same as R2's free monthly allowance. It counts every stored file (bin included, since R2 still bills it) plus every open upload session at its full declared size.
+- **Browser:** `uploads.add()` checks both before queuing. Files that fit are queued in order; each file left out gets a toast saying why. The drop zone shows both limits.
+- **Server:** `startUpload` checks both again and answers 413 with a message the UI shows as the upload's error. The quota check runs under a per-user Postgres advisory lock (`pg_advisory_xact_lock`) in the same transaction that inserts the session, so parallel uploads or other tabs can't overshoot the quota together. If the check fails after the R2 multipart upload was opened, that upload is aborted.
+- `completeUpload` already rejects a stored object whose size differs from the declared size, so a client can't declare a small file and send a large one.
+- Abandoned sessions stop counting once the 7-day cleanup removes them.
+
 ## Floating progress panel
 
 - Small panel fixed at the bottom-right, collapsible.
