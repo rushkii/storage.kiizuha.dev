@@ -1,9 +1,20 @@
-import type { Handle, HandleServerError } from '@sveltejs/kit/hooks';
+import type { Handle, HandleServerError, ServerInit } from '@sveltejs/kit/hooks';
 import { sequence } from '@sveltejs/kit/hooks';
-import { building } from '$app/env';
+import { building, dev } from '$app/env';
+import { DATABASE_URL } from '$app/env/private';
 import { auth } from '#lib/server/auth.ts';
+import { assertDatabaseReady } from '#lib/server/db/check.ts';
 import { touchSession } from '#lib/server/session-activity.ts';
 import { svelteKitHandler } from 'better-auth/svelte-kit';
+
+/**
+ * Stops the bundled server from starting without a migrated database. `vite dev` runs the same
+ * check from `vite.config.ts`, and a build has no database to check.
+ */
+export const init: ServerInit = async () => {
+  if (building || dev) return;
+  await assertDatabaseReady(DATABASE_URL);
+};
 
 const handleBetterAuth: Handle = async ({ event, resolve }) => {
   const session = await auth.api.getSession({ headers: event.request.headers });

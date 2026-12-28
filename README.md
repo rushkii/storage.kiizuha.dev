@@ -56,7 +56,11 @@ Requirements: Node.js, pnpm, and Docker (for the local Postgres).
     pnpm db:migrate
     ```
 
-4. Create the admin account. Sign-up is disabled, so the account has to be created from a server-side script with the admin plugin's `auth.api.createUser`. No such script ships with the repo yet; see `docs/security/security.md` for the call.
+    `pnpm db:start` creates the `local` database that `.env.example` points to. If you use your own Postgres instead, skip it and create the database named in `DATABASE_URL` yourself; `pnpm db:migrate` doesn't create it.
+
+    `pnpm dev`, `pnpm preview` and the bundled server (`node build`) refuse to start until the database is reachable and has every migration.
+
+4. Create the admin account (https://better-auth.com/docs/plugins/admin#usage). Sign-up is disabled, so the account has to be created from a server-side script with the admin plugin's `auth.api.createUser`. No such script ships with the repo yet; see `docs/security/security.md` for the call.
 
 5. Start the dev server:
 

@@ -22,6 +22,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- The dev server and the bundled server refuse to start, with a message saying what to fix, when the database is unreachable, missing or has pending migrations.
 - The production image now runs migrations itself (`node scripts/migrate.js`) with drizzle-orm's migrator, so the separate `migrate` image with the full dependency tree is gone. `drizzle-orm` and `postgres` moved to `dependencies`.
 - `compose.prod.yaml` runs `app` and `migrate` from the registry image (`APP_TAG`, default `latest`) and can still build it on the server with `--build`.
 
