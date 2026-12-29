@@ -151,7 +151,11 @@ export const shareItem = pgTable(
       .references(() => share.id, { onDelete: 'cascade' }),
     fileId: text('file_id')
       .notNull()
-      .references(() => file.id, { onDelete: 'cascade' })
+      .references(() => file.id, { onDelete: 'cascade' }),
+    /** File name when the share was created. Later renames don't change it. */
+    name: text('name').notNull(),
+    /** Subfolder shown on the public page, e.g. `Raw / Day 1`; empty for the top level. Fixed too. */
+    path: text('path').notNull().default('')
   },
   (t) => [
     uniqueIndex('share_item_pk').on(t.shareId, t.fileId),
