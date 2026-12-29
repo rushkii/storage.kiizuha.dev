@@ -19,10 +19,21 @@ export const requireUserForCommand = () => {
   return locals.user;
 };
 
-/** Only same-origin paths are allowed as a post-login destination. */
+/**
+ * Only same-origin paths are allowed as a post-login destination; anything else becomes `/`.
+ * The value is parsed the way a browser does it, since browsers drop tabs and newlines and read
+ * `\` as `/`: `/<tab>/evil.example` would otherwise leave the site.
+ */
 export const safeRedirectPath = (value: string | null | undefined) => {
-  if (!value || !value.startsWith('/') || value.startsWith('//') || value.startsWith('/\\')) {
+  if (!value?.startsWith('/')) return '/';
+  const base = 'http://internal.invalid';
+  let url: URL;
+  try {
+    url = new URL(value, base);
+  } catch {
     return '/';
   }
-  return value;
+  // `/.//evil.example` stays on this origin but normalizes to a path starting with `//`.
+  if (url.origin !== base || url.pathname.startsWith('//')) return '/';
+  return url.pathname + url.search + url.hash;
 };

@@ -6,7 +6,7 @@ import { assertUserKey, createDownloadUrl } from '#server/s3/index.ts';
 import { previewKindOf } from '#lib/file-kind.ts';
 import type { Selection, ShareExpiry, TableQuery } from '#lib/schemas/storage.ts';
 import { UserFacingError } from './errors.ts';
-import { expandSelection } from './downloads.ts';
+import { expandSelection, type ExpandedFile } from './downloads.ts';
 import { loadFolderIndex } from './folder-index.ts';
 import {
   applyTableQuery,
@@ -81,8 +81,21 @@ export const getShareTree = async (userId: string, selection: Selection) => {
 };
 
 /**
- * Creates a share link with a fresh random token. A single selected file is shared as-is;
- * any other selection shares only the ticked files, which must all belong to the selection.
+ * Subfolder a shared file is listed under, relative to what the owner selected, so folders above
+ * the selection are never named. A single shared folder is the page itself, so its own name is
+ * dropped too.
+ */
+const sharedPath = (f: ExpandedFile, singleFolder: boolean) =>
+  f.zipPath
+    .split('/')
+    .slice(singleFolder ? 1 : 0, -1)
+    .join(' / ');
+
+/**
+ * Creates a share link with a fresh random token. File names and subfolders are copied into the
+ * share, so renaming, moving or binning the originals later does not change it.
+ *
+ * A single selected file is shared as-is; any other selection shares only the ticked files, which must all belong to the selection.
  * A selection of exactly one folder remembers it as the share's root.
  * @throws {UserFacingError} When nothing is ticked or a ticked file left the selection.
  */
@@ -92,16 +105,19 @@ export const createShare = async (
 ) => {
   const { selection } = input;
   const single = selection.fileIds.length === 1 && selection.folderIds.length === 0;
-  const available = new Set((await expandSelection(userId, selection)).map((f) => f.id));
+  const singleFolder = selection.folderIds.length === 1 && selection.fileIds.length === 0;
+  const available = new Map((await expandSelection(userId, selection)).map((f) => [f.id, f]));
 
   // A single file is shared as-is; otherwise only ticked files that belong to the selection.
   const fileIds = single
     ? selection.fileIds.filter((id) => available.has(id))
-    : input.tickedFileIds;
+    : [...new Set(input.tickedFileIds)];
   if (!fileIds.length) throw new UserFacingError('Tick at least one file to share.');
-  if (fileIds.some((id) => !available.has(id))) {
-    throw new UserFacingError('Some ticked files are no longer in this selection.');
-  }
+  const items = fileIds.map((id) => {
+    const f = available.get(id);
+    if (!f) throw new UserFacingError('Some ticked files are no longer in this selection.');
+    return { fileId: id, name: f.name, path: sharedPath(f, singleFolder) };
+  });
 
   const days = EXPIRY_DAYS[input.expiry];
   const now = new Date();
@@ -115,14 +131,11 @@ export const createShare = async (
         token,
         kind: single ? 'file' : 'listing',
         title: input.title,
-        rootFolderId:
-          selection.folderIds.length === 1 && selection.fileIds.length === 0
-            ? selection.folderIds[0]
-            : null,
+        rootFolderId: singleFolder ? selection.folderIds[0] : null,
         expiresAt: days === null ? null : new Date(now.getTime() + days * DAY_MS)
       })
       .returning({ id: share.id });
-    await tx.insert(shareItem).values(fileIds.map((fileId) => ({ shareId: row.id, fileId })));
+    await tx.insert(shareItem).values(items.map((item) => ({ shareId: row.id, ...item })));
   });
 
   const [created] = await db
@@ -157,11 +170,10 @@ export const listShares = async (
       rootFolderId: share.rootFolderId,
       createdAt: share.createdAt,
       expiresAt: share.expiresAt,
-      items: count(file.id)
+      items: count(shareItem.fileId)
     })
     .from(share)
     .leftJoin(shareItem, eq(shareItem.shareId, share.id))
-    .leftJoin(file, and(eq(file.id, shareItem.fileId), isNull(file.deletedAt)))
     .where(and(eq(share.userId, userId), isActive(now)))
     .groupBy(share.id)
     .orderBy(desc(share.createdAt));
@@ -226,28 +238,28 @@ const loadActiveShare = async (token: string) => {
   return row ?? null;
 };
 
-/** The shared files that still exist and are not (inside) the bin. */
-const loadSharedFiles = async (row: NonNullable<Awaited<ReturnType<typeof loadActiveShare>>>) => {
-  const index = await loadFolderIndex(row.userId);
-  const files = await db
+/**
+ * The shared files, named and placed as they were when the share was created. Files in the bin
+ * are still shared; a permanent delete removes the share item with the file.
+ */
+const loadSharedFiles = (shareId: string) =>
+  db
     .select({
       id: file.id,
-      name: file.name,
+      name: shareItem.name,
+      path: shareItem.path,
       size: file.size,
-      key: file.key,
-      folderId: file.folderId
+      key: file.key
     })
     .from(shareItem)
     .innerJoin(file, eq(file.id, shareItem.fileId))
-    .where(and(eq(shareItem.shareId, row.id), isNull(file.deletedAt)));
-  return { index, files: files.filter((f) => !index.isBinned(f.folderId)) };
-};
+    .where(eq(shareItem.shareId, shareId));
 
 export type PublicListing = {
   title: string;
   expiresAt: Date | null;
   totalSize: number;
-  /** Files directly in the shared root. */
+  /** Files listed at the top level. */
   files: { id: string; name: string; size: number }[];
   /** Files in subfolders, one accordion section per subfolder path. */
   groups: { path: string; files: { id: string; name: string; size: number }[] }[];
@@ -274,7 +286,7 @@ export const peekPublicShare = async (
 > => {
   const row = await loadActiveShare(token);
   if (!row) return null;
-  const { files } = await loadSharedFiles(row);
+  const files = await loadSharedFiles(row.id);
   if (!files.length) return null;
   if (row.kind === 'listing') return { kind: 'listing' };
   const [f] = files;
@@ -296,7 +308,7 @@ export const resolvePublicShare = async (
 ): Promise<{ kind: 'file'; url: string } | { kind: 'listing'; listing: PublicListing } | null> => {
   const row = await loadActiveShare(token);
   if (!row) return null;
-  const { index, files } = await loadSharedFiles(row);
+  const files = await loadSharedFiles(row.id);
   if (!files.length) return null;
 
   if (row.kind === 'file') {
@@ -305,28 +317,12 @@ export const resolvePublicShare = async (
     return { kind: 'file', url: await createDownloadUrl(f.key, { filename: f.name }) };
   }
 
-  // Subfolders are derived from the shared files' folders, relative to the shared root or,
-  // for a multi-item share, to the deepest folder all files have in common.
-  const paths = files.map((f) => index.path(f.folderId).map((n) => n.id));
-  let common: string[] = row.rootFolderId
-    ? index.path(row.rootFolderId).map((n) => n.id)
-    : paths[0];
-  if (!row.rootFolderId) {
-    for (const p of paths) {
-      let i = 0;
-      while (i < common.length && i < p.length && common[i] === p[i]) i++;
-      common = common.slice(0, i);
-    }
-  }
-  const base = common.at(-1) ?? null;
-
   const root: PublicListing['files'] = [];
   const groups = new Map<string, PublicListing['files']>();
   for (const f of files) {
     const item = { id: f.id, name: f.name, size: f.size };
-    const rel = index.relativeNames(f.folderId, base).join(' / ');
-    if (!rel) root.push(item);
-    else groups.set(rel, [...(groups.get(rel) ?? []), item]);
+    if (!f.path) root.push(item);
+    else groups.set(f.path, [...(groups.get(f.path) ?? []), item]);
   }
 
   const byName = (a: { name: string }, b: { name: string }) => compareText(a.name, b.name);
@@ -355,7 +351,7 @@ export const resolvePublicFile = async (
 ) => {
   const row = await loadActiveShare(token);
   if (!row) return null;
-  const { files } = await loadSharedFiles(row);
+  const files = await loadSharedFiles(row.id);
   const f = files.find((candidate) => candidate.id === fileId);
   if (!f) return null;
   assertUserKey(row.userId, f.key);

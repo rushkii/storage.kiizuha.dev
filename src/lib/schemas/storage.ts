@@ -13,6 +13,7 @@ export const UPLOAD_FILE_MAX_BYTES = 5 * 1e9;
  * Matches R2's free monthly allowance, so storage stays unbilled.
  */
 export const STORAGE_QUOTA_BYTES = 10 * 1e9;
+/** Keep in sync with `scripts/cleanup.js`, which does the deleting. */
 export const BIN_RETENTION_DAYS = 30;
 export const RECENT_LIMIT = 1000;
 export const CLIENT_MODE_MAX_ROWS = 500;
