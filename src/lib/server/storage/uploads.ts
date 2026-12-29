@@ -1,4 +1,4 @@
-import { and, eq, lt, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { db } from '#server/db/index.ts';
 import { file, folder, uploadSession, type CompletedPart } from '#server/db/schema.ts';
 import {
@@ -20,9 +20,7 @@ import { loadFolderIndex } from './folder-index.ts';
 // Resumable uploads. Each file is an S3 multipart upload tracked by an `upload_session` row:
 // the browser asks for one presigned URL per part, reports each finished part, and the server
 // completes the upload and creates the file row. The session survives reloads until it is
-// completed, aborted, or abandoned for 7 days.
-
-const STALE_AFTER_MS = 7 * 24 * 60 * 60 * 1000;
+// completed, aborted, or abandoned for 7 days (`scripts/cleanup.js`).
 
 const partCountOf = (size: number, partSize: number) => Math.max(1, Math.ceil(size / partSize));
 
@@ -281,21 +279,4 @@ export const listPendingUploads = async (userId: string) => {
     partCount: partCountOf(row.size, row.partSize),
     uploadedBytes: Math.min(row.size, row.completedParts.length * row.partSize)
   }));
-};
-
-/**
- * Scheduled job: aborts multipart uploads with no activity for 7 days and deletes their
- * sessions, so abandoned parts stop taking up storage.
- */
-export const abortStaleUploads = async (now = new Date()) => {
-  const stale = await db
-    .select()
-    .from(uploadSession)
-    .where(lt(uploadSession.lastActivityAt, new Date(now.getTime() - STALE_AFTER_MS)));
-  for (const session of stale) {
-    assertUserKey(session.userId, session.key);
-    await abortMultipartUpload(session.key, session.uploadId).catch(() => undefined);
-    await db.delete(uploadSession).where(eq(uploadSession.id, session.id));
-  }
-  return stale.length;
 };

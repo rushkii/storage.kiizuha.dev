@@ -35,6 +35,11 @@ Every stored file is untrusted content uploaded by a user. The app server and th
 | 7 | Account endpoints skipped the password prompt | Medium | Fixed |
 | 8 | No security headers on app responses | Low | Fixed |
 | 9 | Upload size taken from the browser on completion | Low | Fixed |
+| 10 | No upload size limit or storage quota | Medium | Fixed |
+| 11 | Share pages could name private folders | Low | Fixed |
+| 12 | Login redirect filter missed control characters | Low | Fixed |
+| 13 | Presigned URLs outlive an unshare | Low | Accepted |
+| 14 | Login limit could be bypassed over IPv6 | Medium | Fixed |
 
 ## 1. Open sign-up without email verification
 
@@ -131,7 +136,7 @@ Rules for remote functions and endpoints:
 
 **Problem.** Better Auth applies its rate limiter in its HTTP router (`onRequest`), so only requests that reach `/api/auth/*` over HTTP are counted. The login page signs in from a remote function through `auth.api.signInEmail` / `signInUsername`, which never pass through that router. Passing `headers` does not change this. Login attempts were therefore unlimited, and so would be every password check done through `auth.api.*`.
 
-**Fix.** `src/lib/server/rate-limit.ts` is an in-memory, fixed-window limiter: 5 attempts per minute, keyed by action, client IP (`x-real-ip`) and, where known, user id. It is used by:
+**Fix.** `src/lib/server/rate-limit.ts` is an in-memory, fixed-window limiter: 5 attempts per minute, keyed by action, client network (from `x-real-ip`) and, where known, user id. Sign-in also has a limit for all clients together (section 14). It is used by:
 
 - sign-in (`takeAttempt('sign-in')` in `src/lib/remotes/auth.remote.ts`),
 - every password check in settings (`checkPassword` and `changePassword` in `src/lib/server/account.ts`).
@@ -187,3 +192,31 @@ The CSP leaves `script-src` alone, so it never blocks the app's own or inline sc
 **Problem.** `startUpload` accepted any declared size, and nothing capped how much one user could store. A signed-in user could upload until R2's own per-object limit (about 5 TiB), and every byte over the free allowance is billed.
 
 **Fix.** `startUpload` rejects a file over `UPLOAD_FILE_MAX_BYTES` (5 GB), and any file that would take the user past `STORAGE_QUOTA_BYTES` (10 GB, stored files plus open upload sessions) with a 413. The quota check holds a per-user advisory lock, so parallel uploads can't overshoot it together. The browser checks the same limits before queuing. Combined with the size check in section 9, a user can't store more than the quota. See [upload-flow.md](../upload/upload-flow.md#size-limits).
+
+## 11. Share pages could name private folders
+
+**Problem.** The public page derived subfolder names from where the files were at that moment. Moving a shared file to a private folder showed that folder's name to anyone with the link.
+
+**Fix.** `createShare` copies each file's name and its subfolder, relative to the selection, into `share_item`. The public page reads only those copies. Migration `0006_share_item_snapshot` fills them in for existing shares; a file that had left the shared folder is listed at the top level.
+
+Rule: never show a visitor a name read from `file` or `folder`; use `share_item`.
+
+## 12. Login redirect filter missed control characters
+
+**Problem.** `safeRedirectPath` compared prefixes, so `/<tab>/evil.example` passed. Browsers drop the tab and read `//evil.example`. SvelteKit's `redirect` refuses external locations, so this ended in an error, not a redirect.
+
+**Fix.** The value is parsed with `URL`, as a browser does, and must stay on the same origin.
+
+## 13. Presigned URLs outlive an unshare
+
+A presigned URL cannot be revoked one by one: S3 and R2 only check its signature and expiry. After an unshare, `/s/...` links stop at once, but a storage URL issued just before keeps working for up to 15 minutes.
+
+**Accepted.** Closing this gap means streaming shared files through the app server. The lifetime is `PRESIGNED_URL_EXPIRES_IN_SEC` in `src/lib/server/constants.ts`.
+
+## 14. Login limit could be bypassed over IPv6
+
+**Problem.** The limiter in `src/lib/server/rate-limit.ts` counted attempts per exact IP address. One IPv6 connection usually gets a whole /64, so an attacker could switch address after every 5 guesses and never be limited.
+
+**Fix.** IPv6 attempts are counted per /64 (`networkOf`); IPv4 stays per address. Sign-in also allows at most 100 attempts per minute from all clients together, which slows guessing spread over many networks.
+
+Trade-off: an attacker with many networks can use up the shared limit and keep the owner from signing in while the attack lasts. Sessions that already exist keep working. The limit is `MAX_TOTAL_ATTEMPTS`.
