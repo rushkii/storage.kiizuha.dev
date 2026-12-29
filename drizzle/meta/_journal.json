@@ -43,6 +43,13 @@
       "when": 1798265338763,
       "tag": "0005_folder_position",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798547106513,
+      "tag": "0006_share_item_snapshot",
+      "breakpoints": true
     }
   ]
 }

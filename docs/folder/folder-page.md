@@ -59,7 +59,7 @@ The row ⋮ menu offers the same actions for that single row. Right-clicking a r
 - No confirmation before the action. Selected items get `deletedAt` set (see [data-model.md](../data-model.md)); R2 objects are untouched.
 - After all items are processed, show a dialog: "N items moved to bin. Items in the bin are deleted permanently after 30 days." with a "Go to bin" link.
 - If some items failed, the same dialog lists the failed items and the reason.
-- Binned items disappear from folder pages, Recent and public share pages. See [bin-page.md](../bin/bin-page.md).
+- Binned items disappear from folder pages and Recent. Existing share links to them keep working until they are deleted permanently. See [bin-page.md](../bin/bin-page.md).
 
 ## Upload
 

@@ -106,6 +106,24 @@ Requirements: Node.js, pnpm, and Docker (for the local Postgres).
 
 To update by hand, pull and run the same command again. Logs: `docker compose -f compose.prod.yaml logs -f app`.
 
+### Scheduled cleanup
+
+`scripts/cleanup.js` permanently deletes items that have been in the bin for more than 30 days, and aborts uploads with no activity for 7 days. The server's cron starts it inside the running `app` container.
+
+1. See what the first run would remove:
+
+    ```sh
+    docker compose -f compose.prod.yaml exec -T app node scripts/cleanup.js --dry-run
+    ```
+
+2. Run `crontab -e` as a user in the `docker` group and add this line, with the path of your clone:
+
+    ```cron
+    0 3 * * * cd "$HOME/storage.kiizuha.dev" && docker compose -f compose.prod.yaml exec -T app node scripts/cleanup.js >> "$HOME/storage-cleanup.log" 2>&1
+    ```
+
+It runs every day at 03:00 server time. A failed item is logged and retried on the next run.
+
 ### Deploying from GitLab CI
 
 `.gitlab-ci.yml` runs on [git.gnuweeb.net](https://git.gnuweeb.net/kiizuha/storage.kiizuha.dev):

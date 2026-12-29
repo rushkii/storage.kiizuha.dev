@@ -89,8 +89,10 @@ One row per unfinished multipart upload. See [upload-flow.md](upload/upload-flow
 | ------ | ----- |
 | `shareId` | FK → `share.id`, cascade delete |
 | `fileId` | FK → `file.id`, cascade delete |
+| `name` | file name when the share was created |
+| `path` | subfolder shown on the public page when the share was created, e.g. `Raw / Day 1`; empty for the top level |
 
-Files are the only shared unit. Subfolders on the public page are derived from the shared files' folders.
+Files are the only shared unit. `name` and `path` never change after creation, so the public page does not follow renames and moves.
 
 ## item_access
 
@@ -113,4 +115,4 @@ Unique on `(userId, itemType, itemId)`.
 | Abort stale uploads | `upload_session` with `lastActivityAt` older than 7 days: `abortMultipartUpload`, then delete the row. |
 | Expire shares | No job needed: expired shares are filtered at read time. |
 
-TODO(decide): how jobs are scheduled (in-process interval, system cron, or Cloudflare Cron Trigger).
+The first two run from `scripts/cleanup.js`, started once a day by the server's system cron (see "Scheduled cleanup" in the [README](../README.md#scheduled-cleanup)). Each item is removed in its own transaction, so a failed one keeps its rows and is retried on the next run.

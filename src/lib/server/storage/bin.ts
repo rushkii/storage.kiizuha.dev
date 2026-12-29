@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNotNull, lt, or } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, or } from 'drizzle-orm';
 import { db } from '#server/db/index.ts';
 import { file, folder, uploadSession } from '#server/db/schema.ts';
 import { abortMultipartUpload, assertUserKey, deleteObjects } from '#server/s3/index.ts';
@@ -339,27 +339,4 @@ export const previewPermanentDelete = async (
     },
     truncated
   };
-};
-
-/** Scheduled job: permanently deletes items that have been in the bin for more than 30 days. */
-export const purgeExpiredBin = async (now = new Date()) => {
-  const cutoff = new Date(now.getTime() - BIN_RETENTION_DAYS * DAY_MS);
-  const [folders, files] = await Promise.all([
-    db
-      .select({ id: folder.id, userId: folder.userId })
-      .from(folder)
-      .where(lt(folder.deletedAt, cutoff)),
-    db.select({ id: file.id, userId: file.userId }).from(file).where(lt(file.deletedAt, cutoff))
-  ]);
-
-  const users = new Set([...folders, ...files].map((row) => row.userId));
-  let purged = 0;
-  for (const userId of users) {
-    purged += await destroy(
-      userId,
-      folders.filter((f) => f.userId === userId).map((f) => f.id),
-      files.filter((f) => f.userId === userId).map((f) => f.id)
-    );
-  }
-  return purged;
 };
