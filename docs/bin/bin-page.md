@@ -10,7 +10,8 @@ This document describes the bin.
 
 - Lists items moved to the bin (`deletedAt` set). A binned folder is listed once; its contents are not listed separately.
 - Columns: Name, Original location, Date binned, Days left (30 days after binning).
-- Items are deleted permanently 30 days after binning (scheduled job, see [data-model.md](../data-model.md)).
+- Items are deleted permanently 30 days after binning (scheduled job, see [data-model.md](../data-model.md#scheduled-jobs)).
+- Share links to a binned file keep working until it is deleted permanently. To stop sharing it sooner, unshare it.
 - Selection works like the folder page. The selection toolbar here offers:
   - **Restore**: back to the original location. If the original parent folder is also in the bin, it is restored too.
   - **Delete permanently**: never "Move to bin" on this page.

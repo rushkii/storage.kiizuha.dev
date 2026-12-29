@@ -18,10 +18,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Settings entry, Theme submenu, avatar and Log out in the sidebar footer.
 - Error pages for 404, 403, 410, 5xx and 503, each with signed-in and guest variants. Unexpected errors get a short ID shown on the page and in the server log.
 - Radio group UI component.
+- `scripts/cleanup.js`, run daily by the server's cron: permanently deletes items after 30 days in the bin and aborts uploads left idle for 7 days. Add the cron line from the README to turn it on.
 - GitLab CI/CD on git.gnuweeb.net: checks every branch, builds the production image with crane, pushes it to the project's registry and deploys it to the server over SSH.
 
 ### Changed
 
+- Shares are a snapshot: renaming, moving or binning files no longer changes the public page. Only a permanent delete removes a file from its shares.
 - The dev server and the bundled server refuse to start, with a message saying what to fix, when the database is unreachable, missing or has pending migrations.
 - The production image now runs migrations itself (`node scripts/migrate.js`) with drizzle-orm's migrator, so the separate `migrate` image with the full dependency tree is gone. `drizzle-orm` and `postgres` moved to `dependencies`.
 - `compose.prod.yaml` runs `app` and `migrate` from the registry image (`APP_TAG`, default `latest`) and can still build it on the server with `--build`.
@@ -30,11 +32,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Security
 
+- The login limit counts IPv6 clients per /64 network instead of per address, and sign-in has a limit of 100 attempts per minute for all clients together.
+- Share pages no longer show the name of a private folder a shared file was moved to.
+- The login redirect filter parses the path like a browser, so control characters can't get past it.
 - Sign-in and password checks are rate-limited in the app, since Better Auth's limiter skips `auth.api` calls.
 - Account endpoints are closed over HTTP so they can't bypass the password prompt.
 
 ### Database
 
+- Migration `0006_share_item_snapshot` adds `share_item.name` and `path` and fills them in for existing shares. Files in the bin at that moment leave their shares, so nothing hidden becomes public again.
 - Migration `0004_session_length_and_gravatar` adds session login fields and `user.use_gravatar`.
 
 ## [0.0.1] - 2026-11-24
